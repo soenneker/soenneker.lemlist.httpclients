@@ -15,7 +15,7 @@ namespace Soenneker.Lemlist.HttpClients;
 /// <inheritdoc cref="ILemlistOpenApiHttpClient" />
 public sealed class LemlistOpenApiHttpClient : ILemlistOpenApiHttpClient
 {
-    private string? _httpClientCacheKey;
+    private readonly string _httpClientCacheKey = CreateCacheKey();
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
@@ -30,7 +30,7 @@ public sealed class LemlistOpenApiHttpClient : ILemlistOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(Volatile.Read(ref _httpClientCacheKey) ?? InitializeCacheKey(), _config, static config =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
             string? baseUrl = config["Lemlist:ClientBaseUrl"];
             var apiKey = config.GetStringStrict("Lemlist:ApiKey");
@@ -68,22 +68,20 @@ public sealed class LemlistOpenApiHttpClient : ILemlistOpenApiHttpClient
         });
     }
 
-    private string InitializeCacheKey()
+    private static string CreateCacheKey()
     {
         Span<byte> bytes = stackalloc byte[16];
         Guid.NewGuid().TryWriteBytes(bytes);
-        string key = System.Buffers.Text.Base64Url.EncodeToString(bytes);
-        return Interlocked.CompareExchange(ref _httpClientCacheKey, key, null) ?? key;
+        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
     public void Dispose()
     {
-        if (Volatile.Read(ref _httpClientCacheKey) is { } key)
-            _httpClientCache.RemoveSync(key);
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return Volatile.Read(ref _httpClientCacheKey) is { } key ? _httpClientCache.Remove(key) : default;
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }
